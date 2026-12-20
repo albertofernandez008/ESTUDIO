@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0f172a"><title>Recuperar Organización de Parciales</title>
+  <link rel="stylesheet" href="./studio.css">
+  <style>body{margin:0;min-height:100vh;background:#f1f5f9;color:#0f172a;font-family:system-ui,-apple-system,Segoe UI,sans-serif;padding:24px}.wrap{max-width:760px;margin:6vh auto}.card{background:white;border:1px solid #e2e8f0;border-radius:20px;padding:24px;box-shadow:0 10px 35px rgba(15,23,42,.08)}.muted{color:#64748b;font-size:13px;line-height:1.55}.btn{border:0;border-radius:11px;background:#4f46e5;color:white;font-weight:750;padding:11px 15px;cursor:pointer}.btn-danger{background:#be123c}.select{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:10px;background:white;margin:10px 0 16px}.status{border-radius:10px;padding:12px;background:#f1f5f9;font-size:13px;margin:14px 0}.status.error{background:#fff1f2;color:#be123c}.status.ok{background:#ecfdf5;color:#047857}</style>
+</head>
+<body>
+  <main class="wrap"><section class="card">
+    <div style="font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:#6366f1">Herramienta de recuperación</div>
+    <h1 style="font-size:28px;letter-spacing:-.04em;margin:8px 0">Restaurar una versión anterior</h1>
+    <p class="muted">Esta página independiente permite deshacer un cambio incluso cuando el archivo principal de la aplicación ha quedado dañado. Utiliza el historial local guardado por el Desarrollador IA y escribe únicamente los archivos registrados en la instantánea elegida.</p>
+    <div class="status" id="recovery-status">Conecta la misma carpeta de proyecto y selecciona una instantánea para restaurarla.</div>
+    <button class="btn" id="recovery-connect">Conectar carpeta del proyecto</button>
+    <label for="recovery-snapshot" style="display:block;font-size:12px;font-weight:800;margin-top:24px">Versión guardada</label>
+    <select class="select" id="recovery-snapshot"><option value="">Cargando historial…</option></select>
+    <button class="btn btn-danger" id="recovery-restore">Restaurar esta versión</button>
+    <p class="muted" style="margin-top:20px">Importante: abre esta página desde el mismo origen y navegador que utilizaste para el proyecto (recomendado: http://localhost:8000). Si no hay historial, no se puede reconstruir un estado anterior desde aquí. Mantén también una copia del ZIP original.</p>
+  </section></main>
+<script>
+(() => {
+  const DB="alberto_studio_tools_v1";let dir=null,snapshots=[];
+  const $=id=>document.getElementById(id);
+  function say(text,type=""){$("recovery-status").textContent=text;$("recovery-status").className="status "+type;}
+  function openDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+  async function getAll(){const db=await openDb();return new Promise((resolve,reject)=>{const r=db.transaction("snapshots","readonly").objectStore("snapshots").getAll();r.onsuccess=()=>resolve(r.result||[]);r.onerror=()=>reject(r.error);});}
+  async function save(s){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction("snapshots","readwrite");tx.objectStore("snapshots").put(s);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}
+  async function refresh(){try{snapshots=(await getAll()).sort((a,b)=>b.createdAt-a.createdAt);const sel=$("recovery-snapshot");sel.innerHTML=snapshots.length?snapshots.map(s=>`<option value="${s.id}">${new Date(s.createdAt).toLocaleString("es-ES")} · ${String(s.summary||"Cambio").slice(0,100)}${s.undone?" · YA DESHECHO":""}</option>`).join(""):'<option value="">No hay versiones guardadas</option>';if(!snapshots.length)say("No se encuentran instantáneas de recuperación para este navegador y origen.");}catch(e){say("No se pudo leer el historial: "+e.message,"error");}}
+  async function connect(){if(!window.showDirectoryPicker){say("Este navegador no permite acceso directo a carpetas. Utiliza Chrome o Edge actualizado en HTTPS/localhost.","error");return;}try{dir=await showDirectoryPicker({id:"organizacion-parciales-recovery",mode:"readwrite"});const opt={mode:"readwrite"};if(await dir.queryPermission(opt)!=="granted"&&await dir.requestPermission(opt)!=="granted")throw new Error("No se concedió permiso de escritura.");say("Carpeta conectada: "+dir.name,"ok");}catch(e){if(e.name!=="AbortError")say(e.message,"error");}}
+  async function restore(){const item=snapshots.find(s=>s.id===$("recovery-snapshot").value);if(!item)return say("Selecciona una instantánea.","error");if(!dir)return say("Conecta antes la carpeta del proyecto.","error");if(item.undone)return say("Esta instantánea ya está marcada como deshecha. Selecciona otra.","error");if(!confirm("Se restaurarán estos archivos: "+Object.keys(item.files).join(", ")+". ¿Continuar?"))return;try{const rollback={};for(const name of Object.keys(item.files)){if(!["index.html","studio.css","logic.test.mjs","README.md"].includes(name))throw new Error("El historial contiene una ruta no permitida: "+name);const handle=await dir.getFileHandle(name);rollback[name]=await (await handle.getFile()).text();}try{for(const [name,content] of Object.entries(item.files)){const handle=await dir.getFileHandle(name);const w=await handle.createWritable();await w.write(content);await w.close();}}catch(writeError){for(const [name,content] of Object.entries(rollback)){try{const handle=await dir.getFileHandle(name);const w=await handle.createWritable();await w.write(content);await w.close();}catch{}}throw writeError;}item.undone=true;item.undoneAt=Date.now();await save(item);say("Versión restaurada. Recarga la aplicación.","ok");await refresh();}catch(e){say("No se pudo completar la restauración: "+e.message,"error");}}
+  $("recovery-connect").addEventListener("click",connect);$("recovery-restore").addEventListener("click",restore);refresh();
+})();
+</script>
+</body></html>
