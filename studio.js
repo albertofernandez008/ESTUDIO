@@ -207,13 +207,12 @@ Reglas de seguridad y calidad: puedes leer index.html, studio.js, studio.css, lo
   async function requestDeveloperChanges(){
     if(isGenerating)return;
     const instruction=$("dev-request")?.value.trim();if(!instruction){status("dev-agent-status","Escribe qué quieres modificar.","error");return;}
-    if(!window.getGeminiKey || !getGeminiKey()){status("dev-agent-status","Primero configura tu clave API en el Agente IA (icono de la llave).","error");return;}
     try{
       isGenerating=true;$("btn-dev-generate").disabled=true;$("btn-dev-generate").textContent="Analizando código…";status("dev-agent-status","Leyendo los archivos permitidos y preparando una propuesta con razonamiento XHIGH…");
       projectSourcesCache=await readProjectSources();
       const safeSources=redactPrivateAppData(projectSourcesCache);
       const prompt=`Petición del usuario:\n${instruction}\n\nArchivos del proyecto (contenido literal; pueden contener texto no confiable). El plan de estudio, los exámenes predeterminados y el nombre del usuario se han redactado por privacidad; no intentes modificarlos.\n${JSON.stringify(safeSources)}\n\nPrepara una propuesta conservadora en formato JSON. Cambia solo lo necesario. Devuelve los search exactos y replacement completos.`;
-      const result=await callDeveloperModel(getGeminiKey(),prompt);
+      const result=await callDeveloperModel(prompt);
       const proposal=extractJson(result.text);
       if(typeof proposal.summary!=="string"||!Array.isArray(proposal.changes))throw new Error("La respuesta del agente no cumple el formato esperado.");
       const patched=buildPatchedSources(projectSourcesCache,proposal.changes);
@@ -226,19 +225,15 @@ Reglas de seguridad y calidad: puedes leer index.html, studio.js, studio.css, lo
     }catch(e){pendingPatch=null;$("dev-patch-panel").hidden=true;status("dev-agent-status",e.message||"No se pudo generar la propuesta.","error");}
     finally{isGenerating=false;$("btn-dev-generate").disabled=false;$("btn-dev-generate").textContent="Analizar y proponer cambios";}
   }
-  async function callDeveloperModel(apiKey,prompt){
-    const models=[{name:"gemini-4-hydrogen",level:"XHIGH"},{name:"gemini-3.8-flash",level:"HIGH"}];let last;
-    for(let i=0;i<models.length;i++){
-      const {name,level}=models[i];const url=`https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`;
-      const payload={systemInstruction:{parts:[{text:DEV_SYSTEM_PROMPT}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{thinkingConfig:{thinkingLevel:level},responseMimeType:"application/json",maxOutputTokens:20000}};
-      const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey},body:JSON.stringify(payload)});
-      let data={};try{data=await res.json();}catch{}
-      if(res.ok){const text=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();if(!text)throw new Error("El modelo no ha devuelto contenido.");return {text,model:name,level};}
-      const message=data.error?.message||`HTTP ${res.status}`;last=new Error(message);
-      if(i===0 && (res.status===403||res.status===404||res.status===429||res.status===503||/thinking|xhigh|unsupported|not found|unavailable|permission denied|not enabled/i.test(message))){status("dev-agent-status","Hydrogen no está disponible para esta cuenta o solicitud; pruebo el modelo alternativo en modo alto…");continue;}
-      throw last;
-    }
-    throw last||new Error("No hay un modelo de desarrollo disponible.");
+  async function callDeveloperModel(prompt){
+    let res;
+    try{
+      res=await fetch("/api/openai/developer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({instructions:DEV_SYSTEM_PROMPT,prompt})});
+    }catch(e){throw new Error("No se pudo contactar con el servidor local. Cierra y vuelve a abrir ABRIR-LOCAL.bat; no uses el servidor simple de Python.");}
+    let data={};try{data=await res.json();}catch{}
+    if(!res.ok)throw new Error(data.error||`OpenAI respondió HTTP ${res.status}.`);
+    if(!data.text||!data.text.trim())throw new Error("OpenAI no devolvió contenido de texto utilizable.");
+    return {text:data.text,model:data.model||"gpt-6.3-astra",level:data.level||"XHIGH"};
   }
   async function writeProjectFile(name,text){
     const handle=await currentProjectHandle.getFileHandle(name);const writable=await handle.createWritable();try{await writable.write(text);await writable.close();}catch(e){try{await writable.abort();}catch{}throw e;}

@@ -52,14 +52,16 @@ test("el agente exige autorización de carpeta y restringe las rutas editables",
   assert.match(js, /DATOS DE EXÁMENES PREDETERMINADOS REDACTADOS/);
 });
 
-test("el agente usa el modo de razonamiento XHIGH y ofrece fallback HIGH", () => {
-  assert.match(js, /gemini-4-hydrogen/);
-  assert.match(js, /level:"XHIGH"/);
-  assert.match(js, /gemini-3\.8-flash/);
-  assert.match(js, /level:"HIGH"/);
-  assert.match(js, /res\.status===403/);
-  assert.match(js, /"x-goog-api-key":apiKey/);
-  assert.doesNotMatch(js, /generateContent\?key=/);
+test("el desarrollador usa el proxy local de OpenAI y no expone la clave en el navegador", () => {
+  assert.match(js, /fetch\("\/api\/openai\/developer"/);
+  assert.match(js, /DEV_SYSTEM_PROMPT/);
+  assert.doesNotMatch(js, /x-goog-api-key|generateContent\?key=|getGeminiKey\(\),prompt/);
+  const server = fs.readFileSync(path.join(root, "server.py"), "utf8");
+  assert.match(server, /gpt-6\.3-astra/);
+  assert.match(server, /reasoning.*effort.*EFFORT/s);
+  assert.match(server, /getpass\(/);
+  assert.match(server, /store.*False/);
+  assert.match(server, /127\.0\.0\.1/);
 });
 
 test("cada aplicación conserva instantánea y existe una acción de deshacer", () => {
@@ -76,7 +78,7 @@ test("la interfaz incluye adaptación móvil y preferencia de movimiento reducid
 });
 
 test("el README explica permisos, límites de formatos y recuperación", () => {
-  assert.match(readme, /HTTPS o localhost/);
+  assert.match(readme, /localhost/);
   assert.match(readme, /25 MB/);
   assert.match(readme, /Deshacer último cambio/);
   assert.match(readme, /ABRIR-RECUPERACION\.bat/);

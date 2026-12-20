@@ -35,7 +35,7 @@ if not defined PORT (
 
 echo Iniciando servidor en http://127.0.0.1:%PORT%/
 echo Deja abierta la ventana del servidor mientras uses la aplicacion.
-start "Servidor Organización de Parciales" cmd /k %PYRUN% -m http.server %PORT% --bind 127.0.0.1
+start "Servidor Organización de Parciales" cmd /k %PYRUN% "%~dp0server.py" --port %PORT%
 
 rem Espera a que el servidor responda antes de abrir el navegador.
 set "READY="
